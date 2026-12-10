@@ -107,6 +107,7 @@ if jailbreakStatus.jailbroken {
 Jailbreak checks that are worth knowing about:
 * `.jailbreakAppsArtifacts` - preferences, caches and launch snapshots of jailbreak apps (Dopamine, XinaA15, Filza, Sileo, Zebra, NewTerm). They usually stay on the device after the jailbreak has been removed, so this check can identify devices that were jailbroken in the past.
 * `.suspiciousMounts` - "fakelib" mounted over `/usr/lib` or unexpected `bindfs` mounts.
+* `.jailbreakMachServices` - Mach services registered by jailbreak daemons (`cy:com.saurik.substrated`, `lh:com.opa334.jailbreakd`, `org.coolstar.jailbreakd`) are reachable via `bootstrap_look_up`.
 * `.dyldImageListTampered` - images present in dyld's own image table (`dyld_all_image_infos`, read via `task_info(TASK_DYLD_INFO)`) are hidden from the `_dyld_*` API, which means the API is hooked by a jailbreak-hiding tweak.
 
 The `.dyld` checks read the loaded image list directly from `dyld_all_image_infos` (merged with the `_dyld_*` API results), so libraries hidden by hooking `_dyld_image_count` / `_dyld_get_image_name` are still detected.

@@ -102,6 +102,8 @@ internal class JailbreakChecker {
       } else {
         return (true, "")
       }
+    case .jailbreakMachServices:
+      return checkJailbreakMachServices()
     default:
       return (true, "")
     }
@@ -558,6 +560,40 @@ internal class JailbreakChecker {
 
     let names = hidden.map { $0.path.isEmpty ? String(describing: $0.header) : $0.path }
     return (false, "Images hidden from dyld API: \(names.joined(separator: ", "))")
+  }
+  private static func checkJailbreakMachServices() -> CheckResult {
+    // bootstrap_look_up() is not imported into Swift, bind it at runtime
+    typealias BootstrapLookUpType = @convention(c) (
+      mach_port_t, UnsafePointer<CChar>, UnsafeMutablePointer<mach_port_t>
+    ) -> kern_return_t
+    
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "bootstrap_look_up") else {
+      return (true, "")
+    }
+    let bootstrapLookUp = unsafeBitCast(symbol, to: BootstrapLookUpType.self)
+    
+    let services = [
+      "cy:com.saurik.substrated", // Substrate
+      "cy:com.opa334.jailbreakd", // Dopamine / Taurine
+      "lh:com.opa334.jailbreakd", // Dopamine / Taurine (libhooker)
+      "org.coolstar.jailbreakd",  // Electra / Chimera / Odyssey
+      "jailbreakd"
+    ]
+    
+    for service in services {
+      var port = mach_port_t(MACH_PORT_NULL)
+      let result = bootstrapLookUp(bootstrap_port, service, &port)
+      
+      if port != MACH_PORT_NULL {
+        mach_port_deallocate(mach_task_self_, port)
+      }
+      
+      if result == KERN_SUCCESS && port != MACH_PORT_NULL {
+        return (false, "Jailbreak Mach service found: \(service)")
+      }
+    }
+    
+    return (true, "")
   }
 }
 // swiftlint:enable function_body_length type_body_length

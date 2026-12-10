@@ -29,4 +29,6 @@ public enum FailedCheck: CaseIterable {
   case suspiciousMounts
   /// Images present in dyld's own image table are hidden from the `_dyld_*` API (API is hooked)
   case dyldImageListTampered
+  /// Mach services registered by jailbreak daemons (substrated, jailbreakd) are reachable
+  case jailbreakMachServices
 }
