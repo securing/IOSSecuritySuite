@@ -64,9 +64,7 @@ internal class ReverseEngineeringToolsChecker {
       "libcycript"
     ]
     
-    for index in 0..<_dyld_image_count() {
-      let imageName = String(cString: _dyld_get_image_name(index))
-      
+    for imageName in DyldImages.loadedImagePaths() {
       // The fastest case insensitive contains check.
       for library in suspiciousLibraries where imageName.localizedCaseInsensitiveContains(library) {
         return (false, "Suspicious library loaded: \(imageName)")

@@ -244,6 +244,19 @@ public class IOSSecuritySuite {
   public static func amIInLockdownMode() -> Bool {
     return ModesChecker.amIInLockdownMode()
   }
+  
+  /// This type method is used to determine if the iDevice has Developer Mode turned on.
+  /// Developer Mode is required to run development-signed or sideloaded apps and to attach a debugger.
+  ///
+  /// Usage example
+  /// ```swift
+  /// let amIInDeveloperMode: Bool = IOSSecuritySuite.amIInDeveloperMode()
+  /// ```
+  /// - Returns: Bool indicating if the device has Developer Mode turned on (true) or not (false)
+  @available(iOS 16, *)
+  public static func amIInDeveloperMode() -> Bool {
+    return ModesChecker.amIInDeveloperMode()
+  }
 }
 
 #if arch(arm64)

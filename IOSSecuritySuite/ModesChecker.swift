@@ -14,4 +14,16 @@ internal class ModesChecker {
     return UserDefaults.standard.bool(forKey: "LDMGlobalEnabled")
   }
   
+  // Developer Mode exists since iOS 16. AMFI exposes its state through a read-only sysctl.
+  static func amIInDeveloperMode() -> Bool {
+    var value: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    
+    guard sysctlbyname("security.mac.amfi.developer_mode_status", &value, &size, nil, 0) == 0 else {
+      return false
+    }
+    
+    return value == 1
+  }
+  
 }
