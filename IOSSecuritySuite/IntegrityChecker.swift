@@ -27,6 +27,17 @@ public enum FileIntegrityCheck {
   /// Compare current hash value(SHA256 hex string) of executable file with a specified (Image Name, Hash Value).
   /// Only work on dynamic library and arm64.
   case machO(String, String)
+  
+  /// Expect that the app bundle does NOT contain `embedded.mobileprovision`.
+  /// App Store and TestFlight builds never contain it; its presence means a development,
+  /// Ad Hoc, Enterprise or re-signed (sideloaded) build.
+  /// Use only in builds distributed through the App Store / TestFlight.
+  case noMobileProvision
+  
+  /// Expect that the main executable is FairPlay encrypted (`cryptid != 0` in `LC_ENCRYPTION_INFO_64`).
+  /// App Store and TestFlight builds are encrypted; `cryptid == 0` means a decrypted (dumped) binary.
+  /// Use only in builds distributed through the App Store / TestFlight.
+  case encryptedBinary
 }
 
 extension FileIntegrityCheck: Explainable {
@@ -38,6 +49,10 @@ extension FileIntegrityCheck: Explainable {
       return "The expected hash value of Mobile Provision file was \(expectedSha256Value)"
     case .machO(let imageName, let expectedSha256Value):
       return "The expected hash value of \"__TEXT.__text\" data of \(imageName) Mach-O file was \(expectedSha256Value)"
+    case .noMobileProvision:
+      return "The app bundle was expected not to contain embedded.mobileprovision"
+    case .encryptedBinary:
+      return "The main executable was expected to be FairPlay encrypted (cryptid != 0)"
     }
   }
 }
@@ -65,6 +80,16 @@ internal class IntegrityChecker {
         }
       case .machO(let imageName, let expectedSha256Value):
         if checkMachO(imageName, with: expectedSha256Value.lowercased()) {
+          result = true
+          hitChecks.append(check)
+        }
+      case .noMobileProvision:
+        if checkMobileProvisionPresent() {
+          result = true
+          hitChecks.append(check)
+        }
+      case .encryptedBinary:
+        if checkBinaryDecrypted() {
           result = true
           hitChecks.append(check)
         }
@@ -106,6 +131,47 @@ internal class IntegrityChecker {
     }
     
     return false
+  }
+  
+  private static func checkMobileProvisionPresent() -> Bool {
+    let path = (Bundle.main.bundlePath as NSString).appendingPathComponent("embedded.mobileprovision")
+    return FileManager.default.fileExists(atPath: path) || access(path, F_OK) == 0
+  }
+  
+  // Returns true when the main executable is NOT encrypted (cryptid == 0 or no encryption load command).
+  // Load commands are not modified when the kernel decrypts pages, so the in-memory header
+  // reflects the on-disk cryptid.
+  private static func checkBinaryDecrypted() -> Bool {
+#if arch(arm64)
+    // Simulator builds are never encrypted
+    if EmulatorChecker.amIRunInEmulator() {
+      return false
+    }
+    
+    guard let header = DyldImages.mainExecutableHeader(),
+          header.pointee.magic == MH_MAGIC_64 else {
+      return false
+    }
+    
+    var command = UnsafeRawPointer(header).advanced(by: MemoryLayout<mach_header_64>.size)
+    
+    for _ in 0..<header.pointee.ncmds {
+      let loadCommand = command.assumingMemoryBound(to: load_command.self).pointee
+      
+      if loadCommand.cmd == UInt32(LC_ENCRYPTION_INFO_64) {
+        let encryptionInfo = command.assumingMemoryBound(to: encryption_info_command_64.self).pointee
+        return encryptionInfo.cryptid == 0
+      }
+      
+      guard loadCommand.cmdsize > 0 else { break }
+      command = command.advanced(by: Int(loadCommand.cmdsize))
+    }
+    
+    // App Store binaries always carry LC_ENCRYPTION_INFO_64; it being absent means it was stripped
+    return true
+#else
+    return false
+#endif
   }
   
   private static func checkMachO(_ imageName: String, with expectedSha256Value: String) -> Bool {

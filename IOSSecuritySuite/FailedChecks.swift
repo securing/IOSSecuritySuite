@@ -23,4 +23,12 @@ public enum FailedCheck: CaseIterable {
   case openedPorts
   case pSelectFlag
   case suspiciousObjCClasses
+  /// Data left behind by jailbreak apps (preferences, caches, snapshots), also after the jailbreak was removed
+  case jailbreakAppsArtifacts
+  /// Non-standard mounts: fakelib mounted over /usr/lib or unexpected bindfs mounts
+  case suspiciousMounts
+  /// Images present in dyld's own image table are hidden from the `_dyld_*` API (API is hooked)
+  case dyldImageListTampered
+  /// Mach services registered by jailbreak daemons (substrated, jailbreakd) are reachable
+  case jailbreakMachServices
 }

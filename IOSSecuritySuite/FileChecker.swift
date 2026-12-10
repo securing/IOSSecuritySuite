@@ -17,6 +17,7 @@ internal class FileChecker {
   struct MountedVolumeInfo {
     let fileSystemName: String
     let directoryName: String
+    let fileSystemType: String
     let isRoot: Bool
     let isReadOnly: Bool
   }
@@ -60,8 +61,13 @@ internal class FileChecker {
         return String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
       }
       
+      let fsTypeName: String = withUnsafePointer(to: statBuffer.f_fstypename) { ptr -> String in
+        return String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
+      }
+      
       return MountedVolumeInfo(fileSystemName: mntFromName,
                                directoryName: mntOnName,
+                               fileSystemType: fsTypeName,
                                isRoot: (Int32(statBuffer.f_flags) & MNT_ROOTFS) != 0,
                                isReadOnly: (Int32(statBuffer.f_flags) & MNT_RDONLY) != 0)
     } else {
@@ -106,8 +112,13 @@ internal class FileChecker {
           return String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
         }
         
+        let fsTypeName: String = withUnsafePointer(to: entry.f_fstypename) { ptr -> String in
+          return String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
+        }
+        
         let info = MountedVolumeInfo(fileSystemName: mntFromName,
                                      directoryName: mntOnName,
+                                     fileSystemType: fsTypeName,
                                      isRoot: (Int32(entry.f_flags) & MNT_ROOTFS) != 0,
                                      isReadOnly: (Int32(entry.f_flags) & MNT_RDONLY) != 0)
         result.append(info)
@@ -245,5 +256,46 @@ internal class FileChecker {
    */
   static func checkRestrictedPathIsReadonlyViaGetfsstat(name: String) -> Bool? {
     return self.getMountedVolumesViaGetfsstat(withName: name)?.isReadOnly
+  }
+
+  /**
+   Checks if something (e.g. a jailbreak "fakelib") is mounted over /usr/lib.
+   On a stock device /usr/lib belongs to the root volume mounted at "/".
+   - Returns: Returns nil, if nothing suspicious was found.
+   */
+  static func checkFakelibMount() -> CheckResult? {
+    guard let info = getMountedVolumeInfoViaStatfs(path: "/usr/lib") else {
+      return nil
+    }
+    
+    if info.directoryName != "/" {
+      return (false, "Non standard mount over /usr/lib: \(info.fileSystemName) -> \(info.directoryName)")
+    }
+    
+    return nil
+  }
+  
+  /**
+   Checks for bindfs mounts other than the ones present on stock iOS.
+   Jailbreaks use bind mounts to overlay or hide system directories.
+   - Returns: Returns nil, if nothing suspicious was found.
+   */
+  static func checkUnexpectedBindMounts() -> CheckResult? {
+    let knownBindMounts: Set<String> = [
+      "/usr/standalone/firmware",
+      "/System/Library/Pearl/ReferenceFrames",
+      "/System/Library/Caches/com.apple.factorydata"
+    ]
+    
+    guard let volumes = getMountedVolumesViaGetfsstat() else {
+      return nil
+    }
+    
+    for volume in volumes where volume.fileSystemType == "bindfs"
+      && !knownBindMounts.contains(volume.directoryName) {
+      return (false, "Unexpected bind mount: \(volume.directoryName) <- \(volume.fileSystemName)")
+    }
+    
+    return nil
   }
 }

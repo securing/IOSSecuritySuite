@@ -88,6 +88,22 @@ internal class JailbreakChecker {
       return checkDYLD()
     case .suspiciousObjCClasses:
       return checkSuspiciousObjCClasses()
+    case .jailbreakAppsArtifacts:
+      return checkJailbreakAppsArtifacts()
+    case .suspiciousMounts:
+      if !isEmulator {
+        return checkSuspiciousMounts()
+      } else {
+        return (true, "")
+      }
+    case .dyldImageListTampered:
+      if !isEmulator {
+        return checkDyldImageListTampered()
+      } else {
+        return (true, "")
+      }
+    case .jailbreakMachServices:
+      return checkJailbreakMachServices()
     default:
       return (true, "")
     }
@@ -448,11 +464,9 @@ internal class JailbreakChecker {
   ]
   
   private static func checkDYLD() -> CheckResult {
-    let imageCount = _dyld_image_count()
-    
-    for index in 0..<imageCount {
-      guard let imageNamePtr = _dyld_get_image_name(index) else { continue }
-      let imageName = String(cString: imageNamePtr)
+    // Image paths come from dyld's own image table merged with the `_dyld_*` API,
+    // so libraries hidden by hooking the API are still checked.
+    for imageName in DyldImages.loadedImagePaths() {
       let imageNameLower = imageName.lowercased()
       
       // Single pass through suspicious libraries with pre-lowercased names
@@ -489,6 +503,93 @@ internal class JailbreakChecker {
     for className in suspiciousClasses {
       if objc_getClass(className) != nil {
         return (false, "Jailbreak bypass tool detected: \(className)")
+      }
+    }
+    
+    return (true, "")
+  }
+  private static func checkJailbreakAppsArtifacts() -> CheckResult {
+    // Bundle IDs of jailbreak apps. Their preferences, caches and launch snapshots
+    // usually stay on the device even after the jailbreak itself has been removed.
+    let bundleIDs = [
+      "com.opa334.Dopamine",     // Dopamine
+      "com.xina.jailbreak",      // XinaA15
+      "com.tigisoftware.Filza",  // Filza
+      "org.coolstar.SileoStore", // Sileo
+      "xyz.willy.Zebra",         // Zebra
+      "ws.hbang.Terminal",       // NewTerm
+      "shshd"                    // SHSH blob saver daemon
+    ]
+
+    let directories = [
+      "/var/mobile/Library/Preferences/",
+      "/var/mobile/Library/SplashBoard/Snapshots/",
+      "/var/mobile/Library/Caches/",
+      "/var/root/Library/Preferences/"
+    ]
+
+    for directory in directories {
+      for bundleID in bundleIDs {
+        for path in [directory + bundleID, directory + bundleID + ".plist"] where access(path, F_OK) == 0 {
+          return (false, "Jailbreak app data found: \(path)")
+        }
+      }
+    }
+
+    return (true, "")
+  }
+
+  private static func checkSuspiciousMounts() -> CheckResult {
+    if let result = FileChecker.checkFakelibMount() {
+      return result
+    }
+
+    if let result = FileChecker.checkUnexpectedBindMounts() {
+      return result
+    }
+
+    return (true, "")
+  }
+
+  private static func checkDyldImageListTampered() -> CheckResult {
+    let hidden = DyldImages.imagesHiddenFromAPI()
+
+    guard !hidden.isEmpty else {
+      return (true, "")
+    }
+
+    let names = hidden.map { $0.path.isEmpty ? String(describing: $0.header) : $0.path }
+    return (false, "Images hidden from dyld API: \(names.joined(separator: ", "))")
+  }
+  private static func checkJailbreakMachServices() -> CheckResult {
+    // bootstrap_look_up() is not imported into Swift, bind it at runtime
+    typealias BootstrapLookUpType = @convention(c) (
+      mach_port_t, UnsafePointer<CChar>, UnsafeMutablePointer<mach_port_t>
+    ) -> kern_return_t
+    
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "bootstrap_look_up") else {
+      return (true, "")
+    }
+    let bootstrapLookUp = unsafeBitCast(symbol, to: BootstrapLookUpType.self)
+    
+    let services = [
+      "cy:com.saurik.substrated", // Substrate
+      "cy:com.opa334.jailbreakd", // Dopamine / Taurine
+      "lh:com.opa334.jailbreakd", // Dopamine / Taurine (libhooker)
+      "org.coolstar.jailbreakd",  // Electra / Chimera / Odyssey
+      "jailbreakd"
+    ]
+    
+    for service in services {
+      var port = mach_port_t(MACH_PORT_NULL)
+      let result = bootstrapLookUp(bootstrap_port, service, &port)
+      
+      if port != MACH_PORT_NULL {
+        mach_port_deallocate(mach_task_self_, port)
+      }
+      
+      if result == KERN_SUCCESS && port != MACH_PORT_NULL {
+        return (false, "Jailbreak Mach service found: \(service)")
       }
     }
     

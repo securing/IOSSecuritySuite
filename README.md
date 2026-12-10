@@ -104,6 +104,14 @@ if jailbreakStatus.jailbroken {
 }
 ```
 
+Jailbreak checks that are worth knowing about:
+* `.jailbreakAppsArtifacts` - preferences, caches and launch snapshots of jailbreak apps (Dopamine, XinaA15, Filza, Sileo, Zebra, NewTerm). They usually stay on the device after the jailbreak has been removed, so this check can identify devices that were jailbroken in the past.
+* `.suspiciousMounts` - "fakelib" mounted over `/usr/lib` or unexpected `bindfs` mounts.
+* `.jailbreakMachServices` - Mach services registered by jailbreak daemons (`cy:com.saurik.substrated`, `lh:com.opa334.jailbreakd`, `org.coolstar.jailbreakd`) are reachable via `bootstrap_look_up`.
+* `.dyldImageListTampered` - images present in dyld's own image table (`dyld_all_image_infos`, read via `task_info(TASK_DYLD_INFO)`) are hidden from the `_dyld_*` API, which means the API is hooked by a jailbreak-hiding tweak.
+
+The `.dyld` checks read the loaded image list directly from `dyld_all_image_infos` (merged with the `_dyld_*` API results), so libraries hidden by hooking `_dyld_image_count` / `_dyld_get_image_name` are still detected.
+
 ### Debugger detector module
 ```Swift
 let amIDebugged: Bool = IOSSecuritySuite.amIDebugged()
@@ -150,6 +158,11 @@ let amIProxied: Bool = IOSSecuritySuite.amIProxied(considerVPNConnectionAsProxy:
 ### Lockdown mode detector module
 ```Swift
 let amIInLockdownMode: Bool = IOSSecuritySuite.amIInLockdownMode()
+```
+
+### Developer mode detector module
+```Swift
+let amIInDeveloperMode: Bool = IOSSecuritySuite.amIInDeveloperMode()
 ```
 
 ## Experimental features
@@ -221,6 +234,15 @@ if IOSSecuritySuite.amITampered([.bundleID("biz.securing.FrameworkClientApp"),
 else {
     print("I have not been Tampered.")
 }
+
+// App Store / TestFlight builds only:
+// .noMobileProvision - the bundle must not contain embedded.mobileprovision (development, Ad Hoc, Enterprise or re-signed build otherwise)
+// .encryptedBinary   - the main executable must be FairPlay encrypted (cryptid == 0 means a decrypted dump)
+#if !DEBUG
+if IOSSecuritySuite.amITampered([.noMobileProvision, .encryptedBinary]).result {
+    print("This is not an original App Store build.")
+}
+#endif
 
 // Manually verify SHA256 hash value of a loaded dylib
 if let hashValue = IOSSecuritySuite.getMachOFileHashValue(.custom("IOSSecuritySuite")), hashValue == "6d8d460b9a4ee6c0f378e30f137cebaf2ce12bf31a2eef3729c36889158aa7fc" {
